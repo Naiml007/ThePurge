@@ -29,10 +29,10 @@ Other invariants:
 
 - Deny with an ephemeral message unless the member has **Administrator** or **Manage Messages**.
 - Ignored members are collected by scanning cached `roles`; fetch all members only when the `GuildMembers` intent is enabled. A user with an ignored role cannot be purged even when explicitly targeted.
-- Channels purged: text-based, not a thread, bot has **Manage Messages** and **Read Message History**.
+- Channels purged: text-based, not a thread, bot has **Manage Messages** and **Read Message History**. An optional channel selection limits the scan; when omitted, all eligible channels are scanned.
 - Batch size 100. Delay is `PURGE_BATCH_DELAY_MS` when it parses to a positive number, else `1000`. Progress edit every 5 channels. Inter-channel sleep is `min(BATCH_DELAY_MS, 250)`.
 - `filterBatch` order: pinned preserved → ignored authors preserved → optional target-user filter → age check `now - createdTimestamp < 14 days` (strict `<`; a message exactly 14 days old is skipped).
-- Call `bulkDelete(messages, true)` so Discord's `filterOld` re-check cannot fail the whole batch.
+- Call `bulkDelete(messageIds, true)` so Discord's `filterOld` re-check cannot fail the whole batch.
 - Stop paging when a fetch returns 0 messages or when the oldest fetched message is older than 14 days.
 - Summary format is fixed: target, channels scanned, deleted, skipped older than 14 days, pinned preserved, plus protected-roles line only when `> 0`, plus failed-channels line only when non-empty. Send it to the interaction and, when `LOG_CHANNEL_ID` is set, to that channel.
 

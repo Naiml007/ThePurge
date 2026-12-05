@@ -33,7 +33,8 @@ export async function handleInteraction(interaction: Interaction) {
     switch (interaction.commandName) {
       case "purge": {
         const targetUser = interaction.options.getUser("user");
-        await runPurge(interaction, targetUser?.id ?? null);
+        const channel = interaction.options.getChannel("channel");
+        await runPurge(interaction, targetUser?.id ?? null, channel?.id ?? null);
         break;
       }
       case "ping": {

@@ -1,5 +1,10 @@
-import { Collection } from "discord.js";
-import { filterBatch, purgeChannel, MAX_MESSAGE_AGE_MS } from "../src/purge";
+import { Collection, PermissionsBitField } from "discord.js";
+import {
+  filterBatch,
+  getPurgeableChannels,
+  purgeChannel,
+  MAX_MESSAGE_AGE_MS,
+} from "../src/purge";
 import { assert } from "./helpers.js";
 
 let passed = 0;
@@ -43,9 +48,12 @@ function makeFakeChannel(messages) {
         return col;
       },
     },
-    bulkDelete: async (col) => {
-      for (const m of col.values()) deletedIds.add(m.id);
-      return col;
+    bulkDelete: async (entries) => {
+      const ids = Array.isArray(entries)
+        ? entries
+        : [...entries.values()].map((message) => message.id);
+      for (const id of ids) deletedIds.add(id);
+      return { size: ids.length };
     },
   };
 }
@@ -59,6 +67,33 @@ function makeMessageList(count, startId = 1, authorId = "1") {
 }
 
 const suites = [];
+
+suites.push(test("getPurgeableChannels: selected channel limits the purge scope", () => {
+  const allowed = new Set([
+    PermissionsBitField.Flags.ManageMessages,
+    PermissionsBitField.Flags.ReadMessageHistory,
+  ]);
+  const channel = (id, permissions = allowed) => ({
+    id,
+    isTextBased: () => true,
+    isThread: () => false,
+    permissionsFor: () => ({ has: (flag) => permissions.has(flag) }),
+  });
+  const channels = [
+    channel("selected"),
+    channel("other"),
+    channel("no-history", new Set([PermissionsBitField.Flags.ManageMessages])),
+  ];
+
+  const all = getPurgeableChannels(channels, "bot");
+  assert(all.length === 2, "default scope includes every eligible channel");
+  const selected = getPurgeableChannels(channels, "bot", "selected");
+  assert(selected.length === 1 && selected[0].id === "selected", "selected scope includes only that channel");
+  assert(
+    getPurgeableChannels(channels, "bot", "no-history").length === 0,
+    "selected channel still requires purge permissions",
+  );
+}));
 
 suites.push(test("filterBatch: no user target matches every unpinned message", () => {
   const now = Date.now();

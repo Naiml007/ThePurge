@@ -103,9 +103,10 @@ mock.module("discord.js", () => ({
   Client: FakeClient,
   Events: { ClientReady: "ready", InteractionCreate: "interaction", MessageCreate: "message" },
   GatewayIntentBits: { Guilds: 1, GuildMessages: 2, MessageContent: 4, GuildMembers: 8 },
+  ChannelType: { GuildText: 0, GuildAnnouncement: 5 },
   PermissionsBitField: { Flags },
   MessageFlags: { Ephemeral: 64 },
-  ApplicationCommandOptionType: { User: 6 },
+  ApplicationCommandOptionType: { User: 6, Channel: 7 },
 }));
 
 const guild = {
@@ -304,10 +305,13 @@ function makePurgeChannel(id, messages, permissions) {
         return collection;
       },
     },
-    bulkDelete: async (collection) => {
-      bulkCalls.push(collection.size);
-      for (const message of collection.values()) deleted.add(message.id);
-      return collection;
+    bulkDelete: async (entries) => {
+      const ids = Array.isArray(entries)
+        ? entries
+        : [...entries.values()].map((message) => message.id);
+      bulkCalls.push(ids.length);
+      for (const id of ids) deleted.add(id);
+      return { size: ids.length };
     },
   };
   return channel;
@@ -328,14 +332,17 @@ function makePurgeGuild(channels, cachedMembers = []) {
   };
 }
 
-function makeInteraction({ permissions, user = null, guild: purgeGuild }) {
+function makeInteraction({ permissions, user = null, channelId = null, guild: purgeGuild }) {
   const out = { replies: [], defers: [], edits: [] };
   const interaction = {
     commandName: "purge",
     guild: purgeGuild,
     member: { permissions: new Perms(permissions) },
     client,
-    options: { getUser: () => user },
+    options: {
+      getUser: () => user,
+      getChannel: () => (channelId ? { id: channelId } : null),
+    },
     reply: async (data) => out.replies.push(data),
     deferReply: async (data) => out.defers.push(data),
     editReply: async (data) => out.edits.push(data),
@@ -392,6 +399,30 @@ await check("purge deletes recent non-protected messages and preserves pinned, o
   assert(skipped.deleted.size === 0, "channel without Manage Messages was purged");
   assert(sentLogs.some((entry) => entry.includes("Purge complete")), "purge summary not sent to log");
   void now;
+});
+
+await check("/purge channel option only scans the selected channel", async () => {
+  const selected = makePurgeChannel(
+    "selected-channel",
+    [makePurgeMessage(1501, "regular-user")],
+    [Flags.ManageMessages, Flags.ReadMessageHistory],
+  );
+  const other = makePurgeChannel(
+    "other-channel",
+    [makePurgeMessage(1502, "regular-user")],
+    [Flags.ManageMessages, Flags.ReadMessageHistory],
+  );
+  const purgeGuild = makePurgeGuild([selected, other]);
+  const { interaction, out } = makeInteraction({
+    permissions: [Flags.ManageMessages],
+    channelId: "selected-channel",
+    guild: purgeGuild,
+  });
+
+  await handleInteraction(interaction);
+  assert(selected.deleted.has("1501"), "selected channel message was not deleted");
+  assert(other.deleted.size === 0, "unselected channel was purged");
+  assert(out.edits.at(-1).content.includes("**Channels scanned:** 1"), "summary did not reflect selected scope");
 });
 
 await check("purge rejects targeting a cached ignored-role user", async () => {

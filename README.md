@@ -18,7 +18,7 @@ bun start              # Bun runs the TypeScript sources directly - no build ste
 - Never bans bots or members holding an ignored role (set `IGNORED_ROLES` in `.env`).
 - Deletes the triggering message plus the user's other recent messages within the time window.
 - Bans with 1 day of message deletion and sends a `🚨 Automatic Ban` (or `⚠️ Ban failed`) report to `LOG_CHANNEL_ID`.
-- `/purge` deletes messages in all text channels (optionally `/purge @user` for a single user).
+- `/purge` deletes messages in all eligible text channels (optionally filter by user or select a channel to limit the scan).
 - `/ping` reports websocket latency and uptime.
 
 ## Production deployment
@@ -30,7 +30,7 @@ bun start              # Bun runs the TypeScript sources directly - no build ste
 | `DISCORD_TOKEN` | yes | Bot token from the Discord Developer Portal |
 | `TARGET_CHANNEL_ID` | yes | Channel the spam bot watches |
 | `LOG_CHANNEL_ID` | no | Channel for ban/purge reports (startup warns if unset) |
-| `PURGE_BATCH_DELAY_MS` | no | Delay between purge batches, default `1000`. Lower = faster but more CPU |
+| `PURGE_BATCH_DELAY_MS` | no | Delay between purge batches, default `1000` ms. Increase to `2000`-`5000` ms to reduce load during large purges (slower completion). |
 
 ### Required permissions
 

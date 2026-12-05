@@ -1,11 +1,13 @@
 import {
   ApplicationCommandOptionType,
+  ChannelType,
   GatewayIntentBits,
   MessageFlags,
   PermissionsBitField,
   type ApplicationCommandData,
   type ChatInputCommandInteraction,
   type Guild,
+  type GuildBasedChannel,
   type GuildMember,
   type GuildTextBasedChannel,
   type Message,
@@ -25,13 +27,20 @@ const PROGRESS_EVERY_CHANNELS = 5;
 
 export const purgeCommand: ApplicationCommandData = {
   name: "purge",
-  description: "Delete messages in all channels, optionally only from one user",
+  description: "Delete messages across channels, optionally filtered by user or channel",
   options: [
     {
       name: "user",
       description: "Only delete messages from this user",
       type: ApplicationCommandOptionType.User,
       required: false,
+    },
+    {
+      name: "channel",
+      description: "Only purge this channel (default: all eligible channels)",
+      type: ApplicationCommandOptionType.Channel,
+      required: false,
+      channelTypes: [ChannelType.GuildText, ChannelType.GuildAnnouncement],
     },
   ],
 };
@@ -50,6 +59,26 @@ export interface BatchFilterResult {
   pinnedCount: number;
   skippedOld: number;
   skippedIgnored: number;
+}
+
+export function getPurgeableChannels(
+  channels: Iterable<GuildBasedChannel>,
+  botId: string,
+  selectedChannelId: string | null = null,
+) {
+  const purgeable = [];
+  for (const channel of channels) {
+    if (selectedChannelId !== null && channel.id !== selectedChannelId) continue;
+    if (!channel.isTextBased() || channel.isThread()) continue;
+    const channelPerms = channel.permissionsFor(botId);
+    if (
+      channelPerms?.has(PermissionsBitField.Flags.ManageMessages) &&
+      channelPerms.has(PermissionsBitField.Flags.ReadMessageHistory)
+    ) {
+      purgeable.push(channel);
+    }
+  }
+  return purgeable;
 }
 
 export function filterBatch(
@@ -114,11 +143,9 @@ export async function purgeChannel(
     stats.ignored += skippedIgnored;
 
     if (deleteIds.length > 0) {
-      const ids = new Set(deleteIds);
-      const toDelete = fetched.filter((message) => ids.has(message.id));
       // filterOld=true re-checks the 14-day limit locally so a message that
       // crossed the boundary since filtering cannot fail the whole batch.
-      const deleted = await channel.bulkDelete(toDelete, true);
+      const deleted = await channel.bulkDelete(deleteIds, true);
       stats.deleted += deleted.size;
       stats.batches++;
       try {
@@ -156,7 +183,11 @@ async function collectIgnoredUserIds(guild: Guild): Promise<Set<string>> {
   );
 }
 
-export async function runPurge(interaction: ChatInputCommandInteraction, targetUserId: string | null) {
+export async function runPurge(
+  interaction: ChatInputCommandInteraction,
+  targetUserId: string | null,
+  selectedChannelId: string | null = null,
+) {
   const member = interaction.member as GuildMember | null;
   if (
     !member?.permissions.has(PermissionsBitField.Flags.Administrator) &&
@@ -184,19 +215,19 @@ export async function runPurge(interaction: ChatInputCommandInteraction, targetU
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const botId = interaction.client.user.id;
-  const channels = guild.channels.cache.filter(
-    (channel) =>
-      channel.isTextBased() &&
-      !channel.isThread() &&
-      channel.permissionsFor(botId)?.has(PermissionsBitField.Flags.ManageMessages) === true &&
-      channel.permissionsFor(botId)?.has(PermissionsBitField.Flags.ReadMessageHistory) === true,
-  );
+  const channels = getPurgeableChannels(guild.channels.cache.values(), botId, selectedChannelId);
+  if (selectedChannelId !== null && channels.length === 0) {
+    await interaction.editReply({
+      content: "The selected channel is unavailable for purging or the bot lacks the required permissions.",
+    });
+    return;
+  }
 
   const total = { deleted: 0, skippedOld: 0, pinned: 0, ignored: 0 };
   const failed: string[] = [];
   let processed = 0;
 
-  for (const channel of channels.values()) {
+  for (const channel of channels) {
     try {
       const stats = await purgeChannel(channel as GuildTextBasedChannel, targetUserId, BATCH_DELAY_MS, () => {}, ignoredUserIds);
       total.deleted += stats.deleted;
@@ -210,7 +241,7 @@ export async function runPurge(interaction: ChatInputCommandInteraction, targetU
     if (processed % PROGRESS_EVERY_CHANNELS === 0) {
       await interaction
         .editReply({
-          content: `Purging... ${processed}/${channels.size} channels, ${total.deleted.toLocaleString()} messages deleted`,
+          content: `Purging... ${processed}/${channels.length} channels, ${total.deleted.toLocaleString()} messages deleted`,
         })
         .catch(() => {});
     }
@@ -221,7 +252,7 @@ export async function runPurge(interaction: ChatInputCommandInteraction, targetU
   const summary =
     `🗑️ **Purge complete**\n` +
     `**Target:** ${who}\n` +
-    `**Channels scanned:** ${channels.size}\n` +
+    `**Channels scanned:** ${channels.length}\n` +
     `**Messages deleted:** ${total.deleted.toLocaleString()}\n` +
     `**Skipped (older than 14 days):** ${total.skippedOld.toLocaleString()}\n` +
     `**Pinned preserved:** ${total.pinned.toLocaleString()}` +
