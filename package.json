@@ -1,20 +1,23 @@
 {
-  "name": "bun-discord-bot",
-  "module": "src/index.ts",
+  "name": "discord-spam-bot-js",
+  "version": "1.0.0",
+  "description": "Discord spam protection bot - TypeScript/Bun port of the Rust version",
   "type": "module",
-  "private": true,
+  "main": "src/index.ts",
   "scripts": {
     "start": "bun run src/index.ts",
     "dev": "bun run --watch src/index.ts",
-    "build": "bun build ./src/index.ts --outdir ./dist --target bun"
-  },
-  "devDependencies": {
-    "@types/bun": "latest"
-  },
-  "peerDependencies": {
-    "typescript": "^5"
+    "typecheck": "tsc --noEmit",
+    "test": "bun run test/unit.js && bun run test/concurrency.js && bun run test/fuzz.js && bun run test/purge.js",
+    "test:memory-leak": "bun run test/memory-leak.js",
+    "test:benchmark": "bun run test/benchmark.js"
   },
   "dependencies": {
-    "discord.js": "^14.25.1"
+    "discord.js": "^14.28.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "pm2": "^7.1.4",
+    "typescript": "^7.0.2"
   }
 }
